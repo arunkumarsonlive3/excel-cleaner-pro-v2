@@ -403,9 +403,6 @@ if uploaded:
                         except:
                             pass
                     changes.append("✅ Converted numeric-looking text to numbers")
-                        except:
-                            pass
-                    changes.append("✅ Converted numeric-looking columns to numbers")
 
                 # Fix dates
                 if fix_dates:

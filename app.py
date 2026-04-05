@@ -322,14 +322,30 @@ if uploaded:
                 cleaned = df.copy()
                 changes = []
 
-                # Column names
+                # 1. Drop unnamed index columns
+                unnamed_cols = [c for c in cleaned.columns if str(c).startswith('Unnamed')]
+                if unnamed_cols:
+                    cleaned.drop(columns=unnamed_cols, inplace=True)
+                    changes.append(f"✅ Removed {len(unnamed_cols)} unnamed index column(s)")
+
+                # 2. Column names
                 if strip_colnames:
                     cleaned.columns = [str(c).strip() for c in cleaned.columns]
                 if clean_colnames:
                     cleaned.columns = [re.sub(r'[^a-zA-Z0-9_]', '_', str(c)).strip('_') for c in cleaned.columns]
                     changes.append("✅ Column names cleaned")
 
-                # Drop empty cols/rows
+                # 3. Replace junk values with NaN
+                junk_values = ['N/A', 'NA', 'n/a', 'na', 'null', 'NULL', 'None', 'NONE',
+                               'nan', 'NaN', '#ERROR', '#N/A', '-', '--', '?', 'unknown',
+                               'Unknown', 'UNKNOWN', '  ', '', 'nil', 'NIL']
+                for col in cleaned.select_dtypes(include='object').columns:
+                    cleaned[col] = cleaned[col].apply(
+                        lambda x: None if (isinstance(x, str) and x.strip() in junk_values) else x
+                    )
+                changes.append("✅ Replaced junk values (N/A, null, #ERROR etc.) with blank")
+
+                # 4. Drop empty cols/rows
                 if drop_empty_cols:
                     before = cleaned.shape[1]
                     cleaned.dropna(axis=1, how='all', inplace=True)
@@ -344,7 +360,7 @@ if uploaded:
                     if dropped > 0:
                         changes.append(f"✅ Dropped {dropped} completely empty row(s)")
 
-                # Duplicates
+                # 5. Duplicates
                 if remove_dups:
                     before = len(cleaned)
                     cleaned.drop_duplicates(inplace=True)
@@ -352,33 +368,41 @@ if uploaded:
                     if removed > 0:
                         changes.append(f"✅ Removed {removed} duplicate row(s)")
 
-                # Whitespace
+                # 6. Whitespace trim
                 if trim_ws:
-                    str_cols = cleaned.select_dtypes(include='object').columns
-                    for col in str_cols:
+                    for col in cleaned.select_dtypes(include='object').columns:
                         cleaned[col] = cleaned[col].apply(lambda x: x.strip() if isinstance(x, str) else x)
                     changes.append("✅ Trimmed whitespace from all text columns")
 
-                # Case
+                # 7. Title case for name-like columns
+                name_keywords = ['name', 'city', 'department', 'dept', 'gender', 'location']
+                for col in cleaned.select_dtypes(include='object').columns:
+                    if any(kw in col.lower() for kw in name_keywords):
+                        cleaned[col] = cleaned[col].apply(
+                            lambda x: x.title() if isinstance(x, str) else x
+                        )
+                changes.append("✅ Standardized Name/City/Department to Title Case")
+
+                # 8. Case conversion
                 if to_lower:
-                    str_cols = cleaned.select_dtypes(include='object').columns
-                    for col in str_cols:
+                    for col in cleaned.select_dtypes(include='object').columns:
                         cleaned[col] = cleaned[col].str.lower()
                     changes.append("✅ Converted text to lowercase")
                 elif to_upper:
-                    str_cols = cleaned.select_dtypes(include='object').columns
-                    for col in str_cols:
+                    for col in cleaned.select_dtypes(include='object').columns:
                         cleaned[col] = cleaned[col].str.upper()
                     changes.append("✅ Converted text to UPPERCASE")
 
-                # Fix numeric columns
+                # 9. Fix numeric columns
                 if fix_nums:
-                    str_cols = cleaned.select_dtypes(include='object').columns
-                    for col in str_cols:
+                    for col in cleaned.select_dtypes(include='object').columns:
                         try:
                             converted = pd.to_numeric(cleaned[col], errors='coerce')
                             if converted.notna().sum() > len(cleaned) * 0.7:
                                 cleaned[col] = converted
+                        except:
+                            pass
+                    changes.append("✅ Converted numeric-looking text to numbers")
                         except:
                             pass
                     changes.append("✅ Converted numeric-looking columns to numbers")
